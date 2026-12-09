@@ -13,8 +13,8 @@
 
   // ===== الحفظ =====
   const KEY = 'trella_v1';
-  let SAVE = { done: {}, skin: 'box', cab: 'red', set: { wheel: 'real', size: 100, wx: 0.11, wy: 0.76, sound: 1, vib: 1, center: 1, guide: 1, kspd: 600 } };
-  try { const s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s) { SAVE = Object.assign(SAVE, s); SAVE.set = Object.assign({ wheel: 'real', size: 100, wx: 0.11, wy: 0.76, sound: 1, vib: 1, center: 1, guide: 1, kspd: 600 }, s.set || {}); } } catch (e) { }
+  let SAVE = { done: {}, skin: 'box', cab: 'red', set: { wheel: 'real', size: 100, wx: 0.11, wy: 0.76, sound: 1, vib: 1, center: 1, guide: 1, kspd: 600, horn: 'micro' } };
+  try { const s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s) { SAVE = Object.assign(SAVE, s); SAVE.set = Object.assign({ wheel: 'real', size: 100, wx: 0.11, wy: 0.76, sound: 1, vib: 1, center: 1, guide: 1, kspd: 600, horn: 'micro' }, s.set || {}); } } catch (e) { }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(SAVE)); } catch (e) { } };
   const totalStars = () => Object.values(SAVE.done).reduce((a, b) => a + b, 0);
   const areaNeed = (i) => i * 22;
@@ -42,7 +42,7 @@
 
   // ===== الصوت =====
   const SND = (() => {
-    let ac = null, master = null, eng = null, engG = null, engF = null, hornBuf = null, hornNode = null;
+    let ac = null, master = null, eng = null, engG = null, engF = null, hornBuf = null, hornNode = null, hornPos = 0;
     function init() {
       if (ac) return; try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return; }
       master = ac.createGain(); master.gain.value = SAVE.set.sound ? 0.9 : 0; master.connect(ac.destination);
@@ -60,12 +60,19 @@
         if (!ac) return;
         if (on) {
           if (hornNode) return;
-          if (hornBuf) { const s = ac.createBufferSource(); s.buffer = hornBuf; const g = ac.createGain(); g.gain.value = 0.9; s.connect(g); g.connect(master); s.start(); hornNode = { stop: () => { try { g.gain.setTargetAtTime(0, ac.currentTime, 0.05); s.stop(ac.currentTime + 0.2); } catch (e) { } } }; s.onended = () => { hornNode = null; }; return; }
+          if (hornBuf && SAVE.set.horn !== 'normal') {
+            // كلاكس الميكروباص: بيكمّل اللحن من مكان ما وقف
+            const s = ac.createBufferSource(); s.buffer = hornBuf; s.loop = true; const g = ac.createGain(); g.gain.value = 0; g.gain.setTargetAtTime(1, ac.currentTime, 0.01);
+            s.connect(g); g.connect(master); const t0 = ac.currentTime; s.start(0, hornPos % hornBuf.duration);
+            hornNode = { stop: () => { hornPos += ac.currentTime - t0; g.gain.setTargetAtTime(0, ac.currentTime, 0.04); try { s.stop(ac.currentTime + 0.25); } catch (e) { } hornNode = null; } };
+            return;
+          }
           const g = ac.createGain(); g.gain.value = 0; g.gain.setTargetAtTime(0.13, ac.currentTime, 0.01); const fl = ac.createBiquadFilter(); fl.type = 'lowpass'; fl.frequency.value = 1800; fl.connect(g); g.connect(master);
           const os = [329, 415, 494].map((f) => { const o = ac.createOscillator(); o.type = 'square'; o.frequency.value = f; o.connect(fl); o.start(); return o; });
           hornNode = { stop: () => { g.gain.setTargetAtTime(0, ac.currentTime, 0.03); os.forEach((o) => o.stop(ac.currentTime + 0.15)); hornNode = null; } };
-        } else if (hornNode && !hornBuf) hornNode.stop();
+        } else if (hornNode) hornNode.stop();
       },
+      hornPreview() { this.horn(true); setTimeout(() => this.horn(false), 1400); },
       hornStopAll() { if (hornNode) hornNode.stop(); hornNode = null; },
       beep() { tone(1050, 0.16, 'square', 0.05); },
       crash() { noise(0.3, 0.6, 700); tone(90, 0.25, 'sine', 0.3, 40); },
@@ -842,6 +849,8 @@
     S.settings = el(`<div class="scr" id="settings"><div class="panel">
       <div class="hdr"><div class="l"><button class="ib back" data-a="back" aria-label="رجوع">${icon.back}</button><h1 class="ttl" style="font-size:calc(34*var(--s))">الإعدادات</h1></div></div>
       <div class="set"><div class="c1">
+        <span class="lbl">صوت الكلاكس</span>
+        <div class="tg" data-v="horns"></div>
         <span class="lbl">شكل الدريكسيون</span>
         <div class="opts" data-v="opts"></div>
         <div style="display:flex;justify-content:space-between;align-items:baseline"><label class="lbl" for="wsz">حجم الدريكسيون</label><span data-v="szl" style="font-weight:800;color:#FFC93C;direction:ltr"></span></div>
@@ -863,6 +872,8 @@
       const st = SAVE.set; wsz.value = st.size; S.settings.querySelector('[data-v=szl]').textContent = st.size + '%'; ksp.value = st.kspd || 600; S.settings.querySelector('[data-v=ksl]').textContent = kLabel();
       const opts = S.settings.querySelector('[data-v=opts]'); opts.innerHTML = '';
       [['classic', 'كلاسيك'], ['3d', 'حديث 3D'], ['real', 'حقيقي']].forEach(([k, n]) => { const b = document.createElement('button'); b.className = 'opt' + (st.wheel === k ? ' sel' : ''); b.innerHTML = `<img src="${wheelSrc(k)}" alt=""><span>${n}</span>`; tap(b, () => { st.wheel = k; save(); renderSettings(); layoutControls(); }); opts.appendChild(b); });
+      const hornsEl = S.settings.querySelector('[data-v=horns]'); hornsEl.innerHTML = '';
+      [['micro', 'كلاكس الميكروباص'], ['normal', 'كلاكس عادي']].forEach(([k, n]) => { const b = document.createElement('button'); b.className = 'tgl' + ((st.horn || 'micro') === k ? ' on' : ''); b.textContent = n; tap(b, () => { st.horn = k; save(); SND.hornStopAll(); SND.hornPreview(); renderSettings(); }); hornsEl.appendChild(b); });
       const tg = S.settings.querySelector('[data-v=tg]'); tg.innerHTML = '';
       [['sound', 'الصوت'], ['vib', 'الاهتزاز'], ['center', 'الدريكسيون يرجع لوحده'], ['guide', 'خط مساعد الأسطى']].forEach(([k, n]) => { const b = document.createElement('button'); b.className = 'tgl' + (st[k] ? ' on' : ''); b.textContent = n; tap(b, () => { st[k] = st[k] ? 0 : 1; save(); if (k === 'sound') { SND.mute(!st.sound); sndIcon(); } renderSettings(); }); tg.appendChild(b); });
       const rs = document.createElement('button'); rs.className = 'tgl'; rs.textContent = 'رجّع المكان الأصلي'; tap(rs, () => { st.wx = 0.11; st.wy = 0.76; save(); renderSettings(); layoutControls(); }); tg.appendChild(rs);
