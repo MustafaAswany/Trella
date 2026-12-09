@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 
@@ -59,8 +59,6 @@ jobs:
           if-no-files-found: ignore
 
   build:
-    needs: desktop
-    if: always()
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -81,15 +79,6 @@ jobs:
           cp -r www/* site/
           cp download.html site/download.html
           (cd www && zip -qr ../site/bundle.zip .)
-
-      - uses: actions/download-artifact@v4
-        continue-on-error: true
-        with:
-          pattern: desktop-*
-          path: desktop-out
-          merge-multiple: true
-      - name: Desktop installers
-        run: cp desktop-out/* site/ 2>/dev/null || echo "::warning::مفيش نسخة كمبيوتر المرة دي"
 
       - uses: actions/setup-node@v5
         with:
@@ -132,6 +121,11 @@ jobs:
             cp app/build/outputs/apk/debug/app-debug.apk ../site/Trella.apk
           fi
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: site/Trella.apk
+
       - uses: actions/configure-pages@v5
         continue-on-error: true
         with:
@@ -142,7 +136,6 @@ jobs:
 
   deploy:
     needs: build
-    if: always() && needs.build.result == 'success'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -150,3 +143,21 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  # برامج الكمبيوتر والـ APK بتتنشر في Releases (ملفات كبيرة)
+  release:
+    needs: [desktop, build]
+    if: always() && needs.build.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V="${{ github.run_number }}"
+          ls -la out
+          gh release create "v1.$V" out/* -R "${{ github.repository }}" --title "تريلا 1.$V" --notes "نسخة 1.$V — حمّل من صفحة التحميل: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/download.html" --latest
