@@ -1,0 +1,6 @@
+node_modules/
+android/
+site/
+*.jks
+desktop/www/
+desktop/dist/

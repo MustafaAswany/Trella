@@ -1,0 +1,152 @@
+# كل ما ترفع تعديل على main:
+# 1) بيبني نسخة الويب (للآيفون + التحديث التلقائي) ويرفعها على GitHub Pages
+# 2) بيبني ملف APK للأندرويد
+# 3) بيبني برنامج ويندوز (exe) وماك (dmg)
+# وكل النسخ بتجيب التحديث الجديد لوحدها أول ما تتفتح وهي متوصلة بالنت.
+name: Build & Publish
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Prepare
+        shell: bash
+        run: |
+          V="${{ github.run_number }}"
+          OWNER="$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')"
+          BASE="https://${OWNER}.github.io/${{ github.event.repository.name }}/"
+          rm -rf desktop/www && cp -r www desktop/www
+          echo "{\"version\":\"$V\"}" > desktop/www/version.json
+          echo "window.REMOTE_BASE = '$BASE';" > desktop/www/config.js
+          echo "{\"base\":\"$BASE\"}" > desktop/remote.json
+          cd desktop && npm pkg set version="1.0.$V"
+      - name: Build
+        shell: bash
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: |
+          cd desktop
+          npm install --no-audit --no-fund
+          if [ "$RUNNER_OS" = "Windows" ]; then npx electron-builder --win --publish never; else npx electron-builder --mac --publish never; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ runner.os }}
+          path: |
+            desktop/dist/Trella-Setup.exe
+            desktop/dist/Trella-Mac.dmg
+          if-no-files-found: ignore
+
+  build:
+    needs: desktop
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Stamp version
+        run: |
+          V="${{ github.run_number }}"
+          OWNER="$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')"
+          BASE="https://${OWNER}.github.io/${{ github.event.repository.name }}/"
+          echo "{\"version\":\"$V\"}" > www/version.json
+          echo "window.REMOTE_BASE = '$BASE';" > www/config.js
+          sed -i "s/__BUILD__/$V/" www/sw.js
+          echo "VERSION=$V" >> "$GITHUB_ENV"
+
+      - name: Web site + update bundle
+        run: |
+          mkdir -p site
+          cp -r www/* site/
+          cp download.html site/download.html
+          (cd www && zip -qr ../site/bundle.zip .)
+
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: desktop-*
+          path: desktop-out
+          merge-multiple: true
+      - name: Desktop installers
+        run: cp desktop-out/* site/ 2>/dev/null || echo "::warning::مفيش نسخة كمبيوتر المرة دي"
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Android SDK licenses
+        run: |
+          echo "ANDROID_HOME=${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          yes | "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Android project
+        run: |
+          npm install --no-audit --no-fund
+          npx cap add android
+          npx capacitor-assets generate --android || echo "icons skipped"
+          sed -i 's/<activity/<activity android:screenOrientation="sensorLandscape"/' android/app/src/main/AndroidManifest.xml
+          sed -i "s/versionCode 1$/versionCode ${VERSION}/; s/versionName \"1.0\"/versionName \"1.${VERSION}\"/" android/app/build.gradle
+          npx cap sync android
+
+      - name: Build APK
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          cd android
+          chmod +x gradlew
+          if [ -n "$KEYSTORE_B64" ]; then
+            ./gradlew assembleRelease --no-daemon -q
+            echo "$KEYSTORE_B64" | base64 -d > ../release.jks
+            BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+            "$BT/zipalign" -f -p 4 app/build/outputs/apk/release/app-release-unsigned.apk ../aligned.apk
+            "$BT/apksigner" sign --ks ../release.jks --ks-key-alias doggo --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEYSTORE_PASSWORD --out ../site/Trella.apk ../aligned.apk
+            rm -f ../release.jks
+          else
+            echo "::warning::مفيش KEYSTORE_B64 في الـ Secrets — هيتعمل APK بتوقيع مؤقت"
+            ./gradlew assembleDebug --no-daemon -q
+            cp app/build/outputs/apk/debug/app-debug.apk ../site/Trella.apk
+          fi
+
+      - uses: actions/configure-pages@v5
+        continue-on-error: true
+        with:
+          enablement: true
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    if: always() && needs.build.result == 'success'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120">
+<defs>
+<radialGradient id="bg" cx="0.4" cy="0.3" r="0.8"><stop offset="0" stop-color="#3A3F4A"/><stop offset="1" stop-color="#15171C"/></radialGradient>
+<linearGradient id="ch" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F4F6F8"/><stop offset="0.45" stop-color="#A9B0B8"/><stop offset="0.55" stop-color="#7C848D"/><stop offset="1" stop-color="#D6DBE0"/></linearGradient>
+<radialGradient id="bell" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#1A1C20"/><stop offset="0.7" stop-color="#4A5058"/><stop offset="1" stop-color="#C9CED4"/></radialGradient>
+<filter id="s"><feDropShadow dx="0" dy="4" stdDeviation="4" flood-opacity="0.5"/></filter>
+</defs>
+<circle cx="60" cy="60" r="54" fill="url(#bg)" stroke="#FFC93C" stroke-width="4" filter="url(#s)"/>
+<g transform="rotate(-18 60 60)">
+<rect x="22" y="54" width="14" height="14" rx="3" fill="#E23D28"/>
+<path d="M34 57 L70 52 Q84 46 92 36 L92 86 Q84 76 70 70 L34 65 Z" fill="url(#ch)"/>
+<ellipse cx="92" cy="61" rx="8" ry="25" fill="url(#bell)" stroke="#E9EDF0" stroke-width="2"/>
+<path d="M40 58 L68 54" stroke="#fff" stroke-width="2" opacity="0.6" stroke-linecap="round"/>
+</g>
+<g stroke="#FFC93C" stroke-width="3" fill="none" stroke-linecap="round" opacity="0.9"><path d="M104 30 q6 6 6 14"/><path d="M98 22 q12 10 12 26"/></g>
+</svg>
