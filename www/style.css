@@ -133,4 +133,4 @@ input[type=range]::-moz-range-thumb{width:24px;height:24px;border-radius:50%;bac
 #rotate .rot-card{display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center}
 #rotate b{font-family:Lalezar;font-weight:400;font-size:28px;color:#FFC93C}
 #rotate span{color:#B9B3A6;font-weight:700}
-@media (orientation:portrait){#rotate{display:flex}}
+@media (orientation:portrait) and (pointer:coarse){#rotate{display:flex}}
