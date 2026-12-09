@@ -109,7 +109,7 @@ jobs:
           cd android
           chmod +x gradlew
           if [ -n "$KEYSTORE_B64" ]; then
-            ./gradlew assembleRelease --no-daemon -q
+            for i in 1 2 3; do ./gradlew assembleRelease --no-daemon -q && break; echo "retry $i"; sleep 45; done
             echo "$KEYSTORE_B64" | base64 -d > ../release.jks
             BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
             "$BT/zipalign" -f -p 4 app/build/outputs/apk/release/app-release-unsigned.apk ../aligned.apk
@@ -117,7 +117,7 @@ jobs:
             rm -f ../release.jks
           else
             echo "::warning::مفيش KEYSTORE_B64 في الـ Secrets — هيتعمل APK بتوقيع مؤقت"
-            ./gradlew assembleDebug --no-daemon -q
+            for i in 1 2 3; do ./gradlew assembleDebug --no-daemon -q && break; echo "retry $i"; sleep 45; done
             cp app/build/outputs/apk/debug/app-debug.apk ../site/Trella.apk
           fi
 
