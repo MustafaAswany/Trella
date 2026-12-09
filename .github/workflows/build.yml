@@ -113,7 +113,7 @@ jobs:
             echo "$KEYSTORE_B64" | base64 -d > ../release.jks
             BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
             "$BT/zipalign" -f -p 4 app/build/outputs/apk/release/app-release-unsigned.apk ../aligned.apk
-            "$BT/apksigner" sign --ks ../release.jks --ks-key-alias doggo --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEYSTORE_PASSWORD --out ../site/Trella.apk ../aligned.apk
+            "$BT/apksigner" sign --ks ../release.jks --ks-key-alias trella --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEYSTORE_PASSWORD --out ../site/Trella.apk ../aligned.apk
             rm -f ../release.jks
           else
             echo "::warning::مفيش KEYSTORE_B64 في الـ Secrets — هيتعمل APK بتوقيع مؤقت"
