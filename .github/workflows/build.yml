@@ -159,5 +159,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           V="${{ github.run_number }}"
+          rm -f out/artifact.tar
           ls -la out
           gh release create "v1.$V" out/* -R "${{ github.repository }}" --title "تريلا 1.$V" --notes "نسخة 1.$V — حمّل من صفحة التحميل: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/download.html" --latest
