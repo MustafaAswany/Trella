@@ -48,7 +48,7 @@
       "perMachine": false,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "تريلا",
+      "shortcutName": "Trella",
       "uninstallDisplayName": "Trella - تريلا"
     },
     "mac": {

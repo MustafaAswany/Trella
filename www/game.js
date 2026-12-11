@@ -13,8 +13,18 @@
 
   // ===== الحفظ =====
   const KEY = 'trella_v1';
-  let SAVE = { done: {}, skin: 'box', cab: 'red', set: { wheel: 'real', size: 100, wx: 0.11, wy: 0.76, sound: 1, vib: 1, center: 1, guide: 1, kspd: 600, horn: 'micro' } };
-  try { const s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s) { SAVE = Object.assign(SAVE, s); SAVE.set = Object.assign({ wheel: 'real', size: 100, wx: 0.11, wy: 0.76, sound: 1, vib: 1, center: 1, guide: 1, kspd: 600, horn: 'micro' }, s.set || {}); } } catch (e) { }
+  let SAVE = { done: {}, skin: 'box', cab: 'red', set: { wheel: 'real', size: 100, wx: 0.11, wy: 0.76, sound: 1, vib: 1, center: 1, guide: 1, kspd: 600, horn: 'micro', steer: 'wheel', tiltMax: 30, ret: 360, lock: 0 } };
+  try { const s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s) { SAVE = Object.assign(SAVE, s); SAVE.set = Object.assign({ wheel: 'real', size: 100, wx: 0.11, wy: 0.76, sound: 1, vib: 1, center: 1, guide: 1, kspd: 600, horn: 'micro', steer: 'wheel', tiltMax: 30, ret: 360, lock: 0 }, s.set || {}); if (s.set && s.set.center === 0 && s.set.ret === undefined) SAVE.set.ret = 0; } } catch (e) { }
+  // ===== ميل الموبايل =====
+  const TILT = { raw: null, zero: 0, seen: 0 };
+  function tiltAngle(e) {
+    const ang = (screen.orientation && typeof screen.orientation.angle === 'number') ? screen.orientation.angle : (window.orientation || 0);
+    if (e.beta == null) return null;
+    if (ang === 90) return e.beta; if (ang === 270 || ang === -90) return -e.beta; return e.gamma;
+  }
+  window.addEventListener('deviceorientation', (e) => { const a = tiltAngle(e); if (a == null) return; TILT.raw = a; TILT.seen = performance.now(); });
+  function askTilt() { try { if (window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission === 'function') DeviceOrientationEvent.requestPermission().catch(() => { }); } catch (e) { } }
+  const tiltZero = () => { if (TILT.raw != null) TILT.zero = TILT.raw; };
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(SAVE)); } catch (e) { } };
   const totalStars = () => Object.values(SAVE.done).reduce((a, b) => a + b, 0);
   const areaNeed = (i) => i * 22;
@@ -191,6 +201,7 @@
 
   // ===== تشغيل مرحلة =====
   function startLevel(id) {
+    if (SAVE.set.steer === 'tilt') { askTilt(); tiltZero(); }
     L = makeLevel(Math.floor(id / 15), id % 15);
     PATH = prepPath(L);
     const skin = L.skin || SAVE.skin;
@@ -271,8 +282,10 @@
     if (playing) G.t += dt;
     // كيبورد
     let kSteer = 0; if (keys.ArrowLeft || keys.KeyA) kSteer -= 1; if (keys.ArrowRight || keys.KeyD) kSteer += 1;
+    const tiltOn = SAVE.set.steer === 'tilt' && TILT.raw != null && performance.now() - TILT.seen < 1500;
     if (kSteer) G.wheelAng = clamp(G.wheelAng + kSteer * (SAVE.set.kspd || 600) * dt, -450, 450);
-    else if (!wheelHeld && SAVE.set.center) { const rs = Math.max(200, (SAVE.set.kspd || 600) * 0.6); G.wheelAng = Math.abs(G.wheelAng) < rs * dt ? 0 : G.wheelAng - Math.sign(G.wheelAng) * rs * dt; }
+    else if (tiltOn) { let d = TILT.raw - TILT.zero; if (d > 180) d -= 360; if (d < -180) d += 360; const target = clamp(d / (SAVE.set.tiltMax || 30), -1, 1) * 450; G.wheelAng += (target - G.wheelAng) * Math.min(1, dt * 12); }
+    else if (!wheelHeld && SAVE.set.ret > 0) { const rs = SAVE.set.ret; G.wheelAng = Math.abs(G.wheelAng) < rs * dt ? 0 : G.wheelAng - Math.sign(G.wheelAng) * rs * dt; }
     let gas = G.gas, brake = G.brake;
     if (keys.ArrowUp || keys.KeyW) { if (G.gear < 0 && Math.abs(T.v) < 4) { G.gear = 1; UI.gear(); } if (G.gear > 0) gas = true; else brake = true; }
     if (keys.ArrowDown || keys.KeyS) { if (G.gear > 0 && Math.abs(T.v) < 4) { G.gear = -1; UI.gear(); } if (G.gear < 0) gas = true; else brake = true; }
@@ -783,23 +796,67 @@
     };
     const tap = (node, fn) => node.addEventListener('click', (e) => { SND.init(); SND.click(); fn(e); });
 
-    // --- القايمة ---
+    let curArea = 0; let modal = null;
+    // --- الصفحة الرئيسية ---
+    const ic2 = {
+      map: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14M15 6v14"/></svg>',
+      truck: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="2" y="7" width="12" height="9" rx="1"/><path d="M14 10h4l3 3v3h-7z"/><circle cx="6" cy="18" r="2"/><circle cx="17" cy="18" r="2"/></svg>',
+      gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg>',
+      help: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5V14"/><circle cx="12" cy="17.5" r=".6" fill="currentColor"/></svg>',
+      share: '<svg viewBox="0 0 24 24" fill="none" stroke="#F6EFE1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>'
+    };
     S.menu = el(`<div class="scr" id="menu"><div class="shade"></div>
-      <div class="box"><div class="stripes"><i style="background:#E23D28"></i><i style="background:#FFC93C"></i><i style="background:#1FA89A"></i></div>
-      <h1 class="ttl">تريلا</h1><div class="sub">يا أسطى!</div><p>سوق التريلا في الشوارع الضيقة واركنها من غير ولا خبطة.</p>
-      <div class="row"><button class="big" data-a="go">${icon.play}<span>يلا نسوق</span></button><button class="ghost" data-a="lv">المراحل</button><button class="ghost" data-a="gr">الجراج</button></div></div>
-      <div class="tl"><button class="ib" data-a="snd" aria-label="الصوت"></button><button class="ib" data-a="set" aria-label="الإعدادات">${icon.gear}</button></div>
-      <div class="bl chip"><span class="star">★</span><span data-v="stars"></span></div></div>`);
+      <div class="box">
+        <div class="stripes"><i style="background:#E23D28"></i><i style="background:#FFC93C"></i><i style="background:#1FA89A"></i></div>
+        <div class="tline"><h1 class="ttl">تريلا</h1><div class="sub">يا أسطى!</div></div>
+        <button class="play" data-a="go"><span class="pi">${icon.play}</span><span class="pt"><b>العب</b><small data-v="next"></small></span></button>
+        <div class="mgrid">
+          <button class="mb" data-a="lv">${ic2.map}<span>المراحل</span></button>
+          <button class="mb" data-a="gr">${ic2.truck}<span>الجراج</span></button>
+          <button class="mb" data-a="set">${ic2.gear}<span>الإعدادات</span></button>
+          <button class="mb" data-a="how">${ic2.help}<span>إزاي ألعب</span></button>
+        </div>
+      </div>
+      <div class="tl"><button class="ib" data-a="snd" aria-label="الصوت"></button><button class="ib" data-a="share" aria-label="شارك اللعبة">${ic2.share}</button></div>
+      <div class="bl"><div class="chip"><span class="star">★</span><span data-v="stars"></span></div><div class="prog"><i data-v="pbar"></i></div><span class="pl" data-v="plabel"></span></div></div>`);
     tap(S.menu.querySelector('[data-a=go]'), () => startLevel(nextStage()));
-    tap(S.menu.querySelector('[data-a=lv]'), () => showScreen('levels'));
+    tap(S.menu.querySelector('[data-a=lv]'), () => { curArea = Math.floor(nextStage() / 15); showScreen('levels'); });
     tap(S.menu.querySelector('[data-a=gr]'), () => showScreen('garage'));
     tap(S.menu.querySelector('[data-a=set]'), () => showScreen('settings'));
+    tap(S.menu.querySelector('[data-a=how]'), () => howTo());
+    tap(S.menu.querySelector('[data-a=share]'), () => {
+      const url = (window.REMOTE_BASE || 'https://mustafaaswany.github.io/Trella/') + 'download.html';
+      const done = () => toastMenu('اتنسخ لينك اللعبة — ابعته لصحابك', true);
+      if (navigator.share) navigator.share({ title: 'Trella — تريلا: يا أسطى', text: 'جرّب تركن التريلا من غير ما تخبط!', url }).catch(() => { });
+      else if (navigator.clipboard) navigator.clipboard.writeText(url).then(done, () => toastMenu(url, true)); else toastMenu(url, true);
+    });
     const sndBtn = S.menu.querySelector('[data-a=snd]');
     const sndIcon = () => { sndBtn.innerHTML = SAVE.set.sound ? icon.sound : icon.mute; };
     tap(sndBtn, () => { SAVE.set.sound = SAVE.set.sound ? 0 : 1; save(); SND.mute(!SAVE.set.sound); sndIcon(); });
+    function renderMenu() {
+      const ts = totalStars(); const id = nextStage(); const A = AREAS[Math.floor(id / 15)];
+      S.menu.querySelector('[data-v=stars]').textContent = num(ts) + ' نجمة';
+      S.menu.querySelector('[data-v=next]').textContent = 'مرحلة ' + num(id + 1) + ' · ' + A.L[id % 15][0];
+      const done = Object.keys(SAVE.done).length; S.menu.querySelector('[data-v=pbar]').style.width = (done / TL.count * 100) + '%';
+      S.menu.querySelector('[data-v=plabel]').textContent = 'خلّصت ' + num(done) + ' من ' + num(TL.count) + ' · ' + A.name;
+      sndIcon();
+    }
+    function howTo() {
+      const touch = matchMedia('(pointer:coarse)').matches;
+      modal = el(`<div class="modal"><div class="mbox how"><h2>إزاي ألعب</h2>
+        <div class="hgrid">
+          <div><b>المطلوب</b><span>سوق التريلا لحد المربع الأصفر واركنها جواه وهي واقفة. السهم في المربع بيقولك وش العربية يبقى فين.</span></div>
+          <div><b>التحكم</b><span>${touch ? 'لف الدريكسيون بصباعك (أو ميّل الموبايل من الإعدادات)، ودوس بنزين وفرامل، وزرار D/R للغيار.' : 'الأسهم أو WASD للسواقة، Space فرامل، R الغيار. وتقدر تستخدم الزراير اللي على الشاشة بالماوس.'}</span></div>
+          <div><b>الكلاكس</b><span>${touch ? 'زرار الزمارة فوق الدريكسيون' : 'زرار H'} — بيمشّي القطط من السكة. الجاموسة لأ.</span></div>
+          <div><b>الخبطات</b><span>عندك ٥ لمبات. كل خبطة بلمبة، ولو خلصوا تخسر. ٣ نجوم لو ركنت من غير خبط وفي الوقت.</span></div>
+          <div><b>مساعد الأسطى</b><span>الخط الأزرق بيوريك العربية رايحة فين، والأحمر بيوريك ضهر التريلا.</span></div>
+          <div><b>بالضهر</b><span>التريلا بتلف عكس الدريكسيون وإنت راجع. لف حبة صغيرة وصلّح بدري.</span></div>
+        </div>
+        <div class="btns"><button class="big" data-a="ok">فهمت، يلا</button></div></div></div>`);
+      root.appendChild(modal); tap(modal.querySelector('[data-a=ok]'), () => closeModal());
+    }
 
     // --- المراحل ---
-    let curArea = 0;
     S.levels = el(`<div class="scr" id="levels"><div class="panel">
       <div class="hdr"><div class="l"><button class="ib back" data-a="back" aria-label="رجوع">${icon.back}</button><h1 class="ttl" style="font-size:calc(30*var(--s))">المشاوير</h1><span data-v="sub" style="font-size:calc(13*var(--s));color:#B9B3A6;font-weight:700"></span></div><div class="chip"><span class="star">★</span><span data-v="stars"></span></div></div>
       <div class="tabs" data-v="tabs"></div><div class="grid" data-v="grid"></div>
@@ -823,7 +880,7 @@
       });
       S.levels.querySelector('[data-v=prog]').textContent = areaOpen(curArea) ? num(doneN) + ' من ١٥ مرحلة' : 'محتاجة ' + num(areaNeed(curArea)) + ' نجمة';
     }
-    function toastMenu(t) { const n = el(`<div style="position:absolute;bottom:calc(30*var(--s));left:50%;transform:translateX(-50%);padding:8px 16px;border-radius:12px;background:#E23D28;color:#fff;font-weight:800;pointer-events:none;z-index:5">${t}</div>`); root.appendChild(n); setTimeout(() => n.remove(), 1600); }
+    function toastMenu(t, ok) { const n = el(`<div style="position:absolute;bottom:calc(30*var(--s));left:50%;transform:translateX(-50%);padding:8px 16px;border-radius:12px;background:${ok ? '#1FA89A' : '#E23D28'};color:#fff;font-weight:800;pointer-events:none;z-index:5">${t}</div>`); root.appendChild(n); setTimeout(() => n.remove(), 1600); }
 
     // --- الجراج ---
     S.garage = el(`<div class="scr" id="garage"><div class="panel">
@@ -846,48 +903,70 @@
     }
 
     // --- الإعدادات ---
+    let setTab = 'ctl';
     S.settings = el(`<div class="scr" id="settings"><div class="panel">
-      <div class="hdr"><div class="l"><button class="ib back" data-a="back" aria-label="رجوع">${icon.back}</button><h1 class="ttl" style="font-size:calc(34*var(--s))">الإعدادات</h1></div></div>
-      <div class="set"><div class="c1">
-        <span class="lbl">صوت الكلاكس</span>
-        <div class="tg" data-v="horns"></div>
-        <span class="lbl">شكل الدريكسيون</span>
-        <div class="opts" data-v="opts"></div>
-        <div style="display:flex;justify-content:space-between;align-items:baseline"><label class="lbl" for="wsz">حجم الدريكسيون</label><span data-v="szl" style="font-weight:800;color:#FFC93C;direction:ltr"></span></div>
-        <div style="display:flex;align-items:center;gap:calc(12*var(--s))"><span style="font-size:calc(12*var(--s));color:#B9B3A6;font-weight:700">صغير</span><input id="wsz" type="range" min="60" max="150" step="5"><span style="font-size:calc(12*var(--s));color:#B9B3A6;font-weight:700">كبير</span></div>
-        <div style="display:flex;justify-content:space-between;align-items:baseline"><label class="lbl" for="ksp">سرعة لف الدريكسيون بالكيبورد</label><span data-v="ksl" style="font-weight:800;color:#FFC93C;direction:ltr"></span></div>
-        <div style="display:flex;align-items:center;gap:calc(12*var(--s))"><span style="font-size:calc(12*var(--s));color:#B9B3A6;font-weight:700">بطيء</span><input id="ksp" type="range" min="150" max="1500" step="50"><span style="font-size:calc(12*var(--s));color:#B9B3A6;font-weight:700">سريع</span></div>
-        <div class="tg" data-v="tg"></div>
-      </div><div class="c2"><span data-v="hint" style="font-size:calc(13*var(--s));font-weight:800;color:#B9B3A6">معاينة — اضغط ضغطة طويلة على الدريكسيون</span>
+      <div class="hdr"><div class="l"><button class="ib back" data-a="back" aria-label="رجوع">${icon.back}</button><h1 class="ttl" style="font-size:calc(34*var(--s))">الإعدادات</h1></div><div class="stabs" data-v="stabs"></div></div>
+      <div class="set"><div class="c1" data-v="c1"></div><div class="c2"><span data-v="hint" style="font-size:calc(13*var(--s));font-weight:800;color:#B9B3A6">معاينة — اضغط ضغطة طويلة على الدريكسيون</span>
         <div class="pv" data-v="pv"><div style="position:absolute;left:0;right:0;top:40%;height:26%;background:#3A3D45"></div></div>
-        <p class="note">اضغط ضغطة طويلة على الدريكسيون لحد ما ينوّر، حرّكه لأي مكان وسيب صباعك. الكلاكس بيمشي معاه فوقه، والدواسات بتروح للناحية التانية لوحدها. نفس الحركة شغالة جوه اللعب كمان.</p></div></div></div></div>`);
+        <p class="note" data-v="note"></p></div></div></div></div>`);
     tap(S.settings.querySelector('[data-a=back]'), () => showScreen(G && G.state === 'pause' ? 'hud' : 'menu'));
-    const wsz = S.settings.querySelector('#wsz');
-    wsz.addEventListener('input', () => { SAVE.set.size = +wsz.value; save(); renderSettings(); layoutControls(); });
-    const ksp = S.settings.querySelector('#ksp');
-    ksp.addEventListener('input', () => { SAVE.set.kspd = +ksp.value; save(); S.settings.querySelector('[data-v=ksl]').textContent = kLabel(); });
-    const kLabel = () => { const v = SAVE.set.kspd || 600; return v < 450 ? 'بطيء' : (v < 800 ? 'متوسط' : (v < 1150 ? 'سريع' : 'سريع جدًا')); };
-    let pvCtl = null;
+    const slider = (label, key, min, max, step, lo, hi, fmt, onIn) => {
+      const w = el(`<div class="srow"><div class="sh"><span class="lbl">${label}</span><span class="sv"></span></div><div class="sl"><span class="sm">${lo}</span><input type="range" min="${min}" max="${max}" step="${step}" aria-label="${label}"><span class="sm">${hi}</span></div></div>`);
+      const inp = w.querySelector('input'), sv = w.querySelector('.sv'); inp.value = SAVE.set[key]; sv.textContent = fmt(SAVE.set[key]);
+      inp.addEventListener('input', () => { SAVE.set[key] = +inp.value; save(); sv.textContent = fmt(+inp.value); if (onIn) onIn(); });
+      return w;
+    };
+    const toggles = (items) => { const w = el('<div class="tg"></div>'); items.forEach(([k, n, fn]) => { const b = document.createElement('button'); b.className = 'tgl' + (SAVE.set[k] ? ' on' : ''); b.textContent = n; tap(b, () => { SAVE.set[k] = SAVE.set[k] ? 0 : 1; save(); if (fn) fn(); renderSettings(); }); w.appendChild(b); }); return w; };
+    const choice = (label, key, items, after) => {
+      const w = el(`<div class="srow"><span class="lbl">${label}</span><div class="tg"></div></div>`); const tg = w.querySelector('.tg');
+      items.forEach(([k, n]) => { const b = document.createElement('button'); b.className = 'tgl big2' + (SAVE.set[key] === k ? ' on' : ''); b.textContent = n; tap(b, () => { SAVE.set[key] = k; save(); if (after) after(k); renderSettings(); layoutControls(); }); tg.appendChild(b); });
+      return w;
+    };
+    const retFmt = (v) => v <= 0 ? 'مش بيرجع' : (v < 250 ? 'بطيء' : (v < 600 ? 'متوسط' : (v < 950 ? 'سريع' : 'سريع جدًا')));
+    const kFmt = (v) => v < 450 ? 'بطيء' : (v < 800 ? 'متوسط' : (v < 1150 ? 'سريع' : 'سريع جدًا'));
+    const tFmt = (v) => v <= 20 ? 'حساس جدًا' : (v <= 30 ? 'حساس' : (v <= 42 ? 'متوسط' : 'هادي'));
     function renderSettings() {
-      const st = SAVE.set; wsz.value = st.size; S.settings.querySelector('[data-v=szl]').textContent = st.size + '%'; ksp.value = st.kspd || 600; S.settings.querySelector('[data-v=ksl]').textContent = kLabel();
-      const opts = S.settings.querySelector('[data-v=opts]'); opts.innerHTML = '';
-      [['classic', 'كلاسيك'], ['3d', 'حديث 3D'], ['real', 'حقيقي']].forEach(([k, n]) => { const b = document.createElement('button'); b.className = 'opt' + (st.wheel === k ? ' sel' : ''); b.innerHTML = `<img src="${wheelSrc(k)}" alt=""><span>${n}</span>`; tap(b, () => { st.wheel = k; save(); renderSettings(); layoutControls(); }); opts.appendChild(b); });
-      const hornsEl = S.settings.querySelector('[data-v=horns]'); hornsEl.innerHTML = '';
-      [['micro', 'كلاكس الميكروباص'], ['normal', 'كلاكس عادي']].forEach(([k, n]) => { const b = document.createElement('button'); b.className = 'tgl' + ((st.horn || 'micro') === k ? ' on' : ''); b.textContent = n; tap(b, () => { st.horn = k; save(); SND.hornStopAll(); SND.hornPreview(); renderSettings(); }); hornsEl.appendChild(b); });
-      const tg = S.settings.querySelector('[data-v=tg]'); tg.innerHTML = '';
-      [['sound', 'الصوت'], ['vib', 'الاهتزاز'], ['center', 'الدريكسيون يرجع لوحده'], ['guide', 'خط مساعد الأسطى']].forEach(([k, n]) => { const b = document.createElement('button'); b.className = 'tgl' + (st[k] ? ' on' : ''); b.textContent = n; tap(b, () => { st[k] = st[k] ? 0 : 1; save(); if (k === 'sound') { SND.mute(!st.sound); sndIcon(); } renderSettings(); }); tg.appendChild(b); });
-      const rs = document.createElement('button'); rs.className = 'tgl'; rs.textContent = 'رجّع المكان الأصلي'; tap(rs, () => { st.wx = 0.11; st.wy = 0.76; save(); renderSettings(); layoutControls(); }); tg.appendChild(rs);
-      // معاينة
-      const pv = S.settings.querySelector('[data-v=pv]');
+      const st = SAVE.set;
+      const tabs = S.settings.querySelector('[data-v=stabs]'); tabs.innerHTML = '';
+      [['ctl', 'التحكم'], ['wh', 'الدريكسيون'], ['snd', 'الصوت']].forEach(([k, n]) => { const b = document.createElement('button'); b.className = 'stab' + (setTab === k ? ' on' : ''); b.textContent = n; tap(b, () => { setTab = k; renderSettings(); }); tabs.appendChild(b); });
+      const c1 = S.settings.querySelector('[data-v=c1]'); c1.innerHTML = '';
+      if (setTab === 'ctl') {
+        c1.appendChild(choice('طريقة السواقة', 'steer', [['wheel', 'دريكسيون باللمس'], ['tilt', 'ميل الموبايل']], (k) => { if (k === 'tilt') { askTilt(); setTimeout(() => { tiltZero(); renderSettings(); }, 600); } }));
+        if (st.steer === 'tilt') {
+          c1.appendChild(slider('حساسية الميل', 'tiltMax', 15, 60, 1, 'حساس', 'هادي', tFmt));
+          const ok = TILT.raw != null && performance.now() - TILT.seen < 2000;
+          const row = el(`<div class="tg"><button class="tgl">صفّر الميل دلوقتي</button><span class="tstat" style="color:${ok ? '#5FCB6B' : '#FF7A5C'}">${ok ? 'حساس الميل شغال' : 'مش لاقي حساس ميل في الجهاز ده'}</span></div>`);
+          tap(row.querySelector('button'), () => { askTilt(); tiltZero(); toastMenu('الوضع ده بقى هو «الدريكسيون في النص»', true); });
+          c1.appendChild(row);
+        }
+        c1.appendChild(slider('سرعة رجوع الدريكسيون لمكانه', 'ret', 0, 1200, 30, 'مش بيرجع', 'سريع', retFmt));
+        c1.appendChild(slider('سرعة لف الدريكسيون بالكيبورد', 'kspd', 150, 1500, 50, 'بطيء', 'سريع', kFmt));
+        c1.appendChild(toggles([['lock', 'قفل مكان الدريكسيون'], ['guide', 'خط مساعد الأسطى']]));
+      } else if (setTab === 'wh') {
+        const w = el('<div class="srow"><span class="lbl">شكل الدريكسيون</span><div class="opts"></div></div>'); const opts = w.querySelector('.opts');
+        [['classic', 'كلاسيك'], ['3d', 'حديث 3D'], ['real', 'حقيقي']].forEach(([k, n]) => { const b = document.createElement('button'); b.className = 'opt' + (st.wheel === k ? ' sel' : ''); b.innerHTML = `<img src="${wheelSrc(k)}" alt=""><span>${n}</span>`; tap(b, () => { st.wheel = k; save(); renderSettings(); layoutControls(); }); opts.appendChild(b); });
+        c1.appendChild(w);
+        c1.appendChild(slider('حجم الدريكسيون', 'size', 60, 150, 5, 'صغير', 'كبير', (v) => v + '%', () => { renderPreview(); layoutControls(); }));
+        const rs = el('<div class="tg"><button class="tgl">رجّع مكان الدريكسيون الأصلي</button></div>'); tap(rs.querySelector('button'), () => { st.wx = 0.11; st.wy = 0.76; save(); renderPreview(); layoutControls(); }); c1.appendChild(rs);
+      } else {
+        c1.appendChild(choice('صوت الكلاكس', 'horn', [['micro', 'كلاكس الميكروباص'], ['normal', 'كلاكس عادي']], () => { SND.hornStopAll(); SND.hornPreview(); }));
+        c1.appendChild(toggles([['sound', 'الصوت', () => { SND.mute(!SAVE.set.sound); sndIcon(); }], ['vib', 'الاهتزاز']]));
+      }
+      S.settings.querySelector('[data-v=note]').textContent = st.steer === 'tilt' ? 'ميّل الموبايل يمين وشمال زي ما بتلف الدريكسيون. أول كل مرحلة الوضع اللي ماسك بيه الموبايل بيبقى هو النص. الدريكسيون اللي على الشاشة بيلف معاك.' : (st.lock ? 'مكان الدريكسيون مقفول جوه اللعب. تقدر تحرّكه من هنا بس: اضغط ضغطة طويلة وحرّكه.' : 'اضغط ضغطة طويلة على الدريكسيون لحد ما ينوّر، حرّكه لأي مكان وسيب صباعك. الكلاكس بيمشي معاه فوقه، والدواسات بتروح للناحية التانية لوحدها. نفس الحركة شغالة جوه اللعب كمان.');
+      renderPreview();
+    }
+    function renderPreview() {
+      const st = SAVE.set; const pv = S.settings.querySelector('[data-v=pv]');
       pv.querySelectorAll('.pvx').forEach((n) => n.remove());
       const pw = pv.clientWidth || 420, ph = pv.clientHeight || 194;
       const d = Math.round(ph * 0.42 * st.size / 100);
       const cx = clamp(st.wx * pw, d / 2, pw - d / 2), cy = clamp(st.wy * ph, d / 2, ph - d / 2);
       const hs = Math.round(d * 0.42); const above = cy - d / 2 - hs - 6 >= 4; const hy = above ? cy - d / 2 - hs - 6 : cy + d / 2 + 6;
-      const horn = el(`<img class="pvx" src="img/horn.svg" alt="" style="position:absolute;left:${cx - hs / 2}px;top:${hy}px;width:${hs}px;height:${hs}px;pointer-events:none">`); pv.appendChild(horn);
-      const ped = el(`<div class="pvx" style="position:absolute;${cx < pw / 2 ? 'right' : 'left'}:10px;bottom:10px;display:flex;gap:6px;align-items:flex-end"><span style="width:34px;height:30px;border-radius:7px;background:rgba(30,34,48,.88)"></span><span style="width:26px;height:48px;border-radius:7px;background:rgba(30,34,48,.88)"></span></div>`); pv.appendChild(ped);
+      pv.appendChild(el(`<img class="pvx" src="img/horn.svg" alt="" style="position:absolute;left:${cx - hs / 2}px;top:${hy}px;width:${hs}px;height:${hs}px;pointer-events:none">`));
+      pv.appendChild(el(`<div class="pvx" style="position:absolute;${cx < pw / 2 ? 'right' : 'left'}:10px;bottom:10px;display:flex;gap:6px;align-items:flex-end"><span style="width:34px;height:30px;border-radius:7px;background:rgba(30,34,48,.88)"></span><span style="width:26px;height:48px;border-radius:7px;background:rgba(30,34,48,.88)"></span></div>`));
       const w = el(`<button class="pvx ctl" aria-label="الدريكسيون — اضغط ضغطة طويلة واسحبه" style="left:${cx - d / 2}px;top:${cy - d / 2}px;width:${d}px;height:${d}px"><img src="${wheelSrc(st.wheel)}" alt="" draggable="false"></button>`); pv.appendChild(w);
-      longPressMove(w, pv, (fx, fy) => { st.wx = fx; st.wy = fy; save(); }, () => { renderSettings(); layoutControls(); }, S.settings.querySelector('[data-v=hint]'));
+      longPressMove(w, pv, (fx, fy) => { st.wx = fx; st.wy = fy; save(); }, () => { renderPreview(); layoutControls(); }, S.settings.querySelector('[data-v=hint]'));
+      if (st.steer === 'tilt') { cancelAnimationFrame(renderPreview.raf); const img = w.querySelector('img'); const spin = () => { if (UI.cur !== 'settings') return; if (TILT.raw != null) { let dd = TILT.raw - TILT.zero; img.style.transform = `rotate(${clamp(dd / (st.tiltMax || 30), -1, 1) * 450}deg)`; } renderPreview.raf = requestAnimationFrame(spin); }; spin(); }
     }
 
     // --- اللعب ---
@@ -923,7 +1002,7 @@
     // الدريكسيون: لف بالصباع، وضغطة طويلة = تحريك
     let wa0 = 0, wp = null;
     wheelBtn.addEventListener('pointerdown', (e) => {
-      e.preventDefault(); SND.init(); if (wp !== null) return; wp = e.pointerId; wheelBtn.setPointerCapture(e.pointerId); wheelHeld = true;
+      e.preventDefault(); SND.init(); if (wp !== null || (SAVE.set.steer === 'tilt' && TILT.raw != null)) return; wp = e.pointerId; wheelBtn.setPointerCapture(e.pointerId); wheelHeld = true;
       const r = wheelBtn.getBoundingClientRect(); wa0 = Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2));
     });
     wheelBtn.addEventListener('pointermove', (e) => {
@@ -935,14 +1014,14 @@
     });
     const wUp = (e) => { if (e.pointerId !== wp) return; wp = null; wheelHeld = false; };
     wheelBtn.addEventListener('pointerup', wUp); wheelBtn.addEventListener('pointercancel', wUp);
-    longPressMove(wheelBtn, root, (fx, fy) => { SAVE.set.wx = fx; SAVE.set.wy = fy; save(); }, () => layoutControls(), null, true);
+    longPressMove(wheelBtn, root, (fx, fy) => { SAVE.set.wx = fx; SAVE.set.wy = fy; save(); }, () => layoutControls(), null, true, () => !SAVE.set.lock && SAVE.set.steer !== 'tilt');
 
     function layoutControls() {
       const st = SAVE.set; const Wd = window.innerWidth, Hd = window.innerHeight; const k = Math.min(Wd / 844, Hd / 390);
       const d = Math.round(160 * k * st.size / 100);
       const cx = clamp(st.wx * Wd, d / 2 + 6, Wd - d / 2 - 6), cy = clamp(st.wy * Hd, d / 2 + 6, Hd - d / 2 - 6);
       Object.assign(wheelBtn.style, { left: cx - d / 2 + 'px', top: cy - d / 2 + 'px', width: d + 'px', height: d + 'px' });
-      wheelBtn.querySelector('img').src = wheelSrc(st.wheel);
+      wheelBtn.querySelector('img').src = wheelSrc(st.wheel); wheelBtn.classList.toggle('tilt', st.steer === 'tilt');
       const hs = Math.round(70 * k * Math.max(0.8, st.size / 100)); const above = cy - d / 2 - hs - 8 >= 60 * k; const hy = above ? cy - d / 2 - hs - 8 : cy + d / 2 + 8;
       Object.assign(hornBtn.style, { left: cx - hs / 2 + 'px', top: hy + 'px', width: hs + 'px', height: hs + 'px' });
       const right = cx < Wd / 2; const m = 18 * k;
@@ -954,9 +1033,10 @@
       Object.assign(brakeBtn.style, { width: bw + 'px', height: bh + 'px', top: Hd - m - bh + 'px' }); side(brakeBtn, m + gw + 12 * k);
       if (!right) { /* لو الدريكسيون يمين، البنزين يبقى أقرب للحافة الشمال */ }
     }
-    function longPressMove(node, area, onMove, onEnd, hintEl, inGame) {
+    function longPressMove(node, area, onMove, onEnd, hintEl, inGame, allow) {
       let timer = null, lifted = false, sx = 0, sy = 0, pid = null;
       node.addEventListener('pointerdown', (e) => {
+        if (allow && !allow()) return;
         pid = e.pointerId; sx = e.clientX; sy = e.clientY; lifted = false; clearTimeout(timer);
         timer = setTimeout(() => { lifted = true; node.classList.add('lift'); if (hintEl) { hintEl.textContent = 'اسحبه لمكانه وسيب صباعك'; hintEl.style.color = '#FFC93C'; } if (area.classList.contains('pv')) area.classList.add('lift'); vib(30); SND.click(); if (inGame && G) G.wheelAng = 0; }, 520);
       });
@@ -972,7 +1052,6 @@
     }
 
     // --- نوافذ ---
-    let modal = null;
     function closeModal() { if (modal) { modal.remove(); modal = null; } }
     function pause() { if (!G || G.state !== 'play') return; G.state = 'pause'; SND.hornStopAll(); SND.engine(0, false);
       modal = el(`<div class="modal"><div class="mbox"><h2>استراحة يا أسطى</h2><p>${L.name} — ${L.hint}</p>${matchMedia('(hover:hover)').matches ? '<p style="font-size:calc(12*var(--s));color:#B9B3A6">الكيبورد: الأسهم أو WASD سواقة · Space فرامل · H كلاكس · R الغيار · G خط المساعدة · Z الخريطة</p>' : ''}<div class="btns"><button class="big" data-a="r">كمّل</button><button class="ghost" data-a="a">من الأول</button><button class="ghost" data-a="s">الإعدادات</button><button class="ghost" data-a="l">المراحل</button></div></div></div>`);
@@ -1002,7 +1081,7 @@
     function showScreen(name) {
       for (const k of ['menu', 'levels', 'garage', 'settings', 'hud']) S[k].classList.toggle('on', k === name);
       cur = name;
-      if (name === 'menu') { S.menu.querySelector('[data-v=stars]').textContent = num(totalStars()) + ' نجمة'; sndIcon(); if (!G) menuScene(); }
+      if (name === 'menu') { renderMenu(); if (!G) menuScene(); }
       if (name === 'levels') renderLevels();
       if (name === 'garage') renderGarage();
       if (name === 'settings') requestAnimationFrame(renderSettings);
